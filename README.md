@@ -10,19 +10,35 @@
 
 ## Installation
 
-Add WallezKit as a Git submodule inside your Basecamp dApp's `qml/` directory:
+Add `wallez-kit` as a non-flake Nix input in your Basecamp dApp's `flake.nix` (and optionally copy or bundle it into `qml/WallezKit` during the Nix build, as demonstrated in [`e-governance`](https://github.com/evice-labs/e-governance/blob/main/flake.nix)):
 
-```bash
-cd my-basecamp-dapp
-git submodule add https://github.com/evice-labs/wallez-kit.git qml/WallezKit
+```nix
+{
+  inputs = {
+    logos-module-builder.url = "github:logos-co/logos-module-builder";
+    e_wallet_core.url = "github:evice-labs/e-wallet-core";
+    wallez-kit = {
+      url = "github:evice-labs/e-wallet-kit/v2.0.0";
+      flake = false;
+    };
+  };
+
+  outputs = inputs@{ logos-module-builder, wallez-kit, ... }:
+    let
+      moduleOutputs = logos-module-builder.lib.mkLogosQmlModule {
+        src = ./.;
+        configFile = ./metadata.json;
+        flakeInputs = inputs;
+      };
+      nixpkgs = logos-module-builder.inputs.nixpkgs;
+      # Bundle wallez-kit into $out/lib/qml/WallezKit/ inside your package derivation:
+      # mkdir -p $out/lib/qml/WallezKit && cp -r ${wallez-kit}/. $out/lib/qml/WallezKit/
+    in
+    moduleOutputs;
+}
 ```
 
-> **Cloning an existing dApp?** Clone with submodules so WallezKit is initialized automatically:
-> ```bash
-> git clone --recursive <dapp-repo-url>
-> # or if already cloned:
-> git submodule update --init --recursive
-> ```
+Then run `nix flake update` (or `nix flake check`) so `flake.lock` pins the exact `wallez-kit` revision reproducibly without vendoring submodule files into Git.
 
 ## Quick Start for dApp Developers
 
@@ -138,8 +154,6 @@ RowLayout {
 
 ## License
 
-Dual-licensed under either:
+Dual-licensed under **MIT and Apache-2.0**:
 - **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE))
 - **MIT License** ([LICENSE-MIT](LICENSE-MIT))
-
-at your option.
