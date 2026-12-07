@@ -6,7 +6,7 @@
 - **Official Drop-in UI**: Production-ready `<ConnectButton />` and `<ConnectModal />` components out of the box, with inline error feedback when the host wallet is locked or uninitialized.
 - **Real-Time Reactive State & Lifecycle Management**: Instant bindings for `isConnected`, `activeAddress`, `voterCommitment`, and `accounts`, with automatic IPC replica warm-up on mount, automatic session revocation on component destruction, and reactive session invalidation detection when the wallet locks or revokes access.
 - **Built-in ZK Identity Accountability**: Support for the [Evice Identity Stack](https://github.com/evice-labs/e-identity-stack) (deterministic scoped nullifiers & raw hex-encoded BIP-340 Schnorr signatures).
-- **Interactive Approval Synchronization**: Automatic cross-module approval envelope registration and cleanup (`proposeContractCall`, `proposeTransfer`, `cancelRequest`) for seamless `ApprovalModal` handshakes in Wallez.
+- **Interactive Approval Synchronization**: Automatic cross-module approval envelope registration and cleanup (`proposeContractCall`, `proposePubTx`, `proposeTransfer`, `cancelRequest`) for seamless `ApprovalModal` handshakes in Wallez.
 
 ## Installation
 
@@ -18,7 +18,7 @@ Add `wallez-kit` as a non-flake Nix input in your Basecamp dApp's `flake.nix` (a
     logos-module-builder.url = "github:logos-co/logos-module-builder";
     e_wallet_core.url = "github:evice-labs/e-wallet-core";
     wallez-kit = {
-      url = "github:evice-labs/e-wallet-kit/v2.0.0";
+      url = "github:evice-labs/e-wallet-kit/v3.0.0";
       flake = false;
     };
   };
@@ -124,6 +124,7 @@ RowLayout {
 | `deriveNullifier` | `scopeId, callback` | `{ ok, nullifier }` | Computes a deterministic, unlinkable scoped nullifier for a specific domain (e.g. proposal ID). |
 | `signAttestation` | `scopeId, payload, callback` | `{ ok, signature }` | Encodes `payload` as raw lowercase hex (`Client.toHex`) and produces a 64-byte BIP-340 Schnorr signature using the scoped citizen credential. |
 | `proposeContractCall` | `programId, payerId, mentions, calldataHex, description, callback` | `{ ok, request_id, status }` | Normalizes account prefixes (`Public/` / `Private/`) and calldata hex, proposes a smart contract call, and registers a cross-module approval envelope for Wallez's `ApprovalModal`. |
+| `proposePubTx` | `mentions, calldataHex, options, callback` | `{ ok, request_id, status }` | Proposes an arbitrary multi-actor public transaction (`send_pub_tx_paid_by`) with per-actor `program_id` (including `"native"` / `"NATIVE_TOKEN_PROGRAM_ID"`), dual signer grants, and `public_pda` admission seeds (`seed_hex`). `options`: `{ rootIndex?, payerId?, description? }`. |
 | `proposeTransfer` | `toAddressOrName, amountUnits, callback` | `{ ok, request_id, status }` | Proposes a native token transfer and registers an approval envelope with transfer metadata (`amount`, `payer_id`, `to`) for Wallez's `ApprovalModal`. |
 | `cancelRequest` | `requestId, callback` | `{ ok }` | Cleans up the approval envelope and cancels a `pending_approval` request in Wallez Core. |
 | `cleanupApprovalEnvelope` | `requestId` | `void` | Removes the temporary approval notification envelope once a request has been resolved. |
