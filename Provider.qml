@@ -454,6 +454,10 @@ Item {
         });
     }
 
+    function _stripAccountPrefix(val) {
+        return String(val || "").replace(/^Public\//, "").replace(/^Private\//, "").trim();
+    }
+
     // Propose an explicit smart contract call (triggers Wallez ApprovalModal).
     function proposeContractCall(programId, payerId, mentions, calldataHex, description, callback) {
         if (!provider.sessionId) {
@@ -464,12 +468,12 @@ Item {
                 });
             return;
         }
-        var cleanProgram = String(programId || "").replace(/^Public\//, "").replace(/^Private\//, "");
+        var cleanProgram = _stripAccountPrefix(programId);
         var rawPayer = payerId || (provider.activeAccount ? provider.activeAccount.account_id : "");
-        var cleanPayer = String(rawPayer || "").replace(/^Public\//, "").replace(/^Private\//, "");
-        var cleanCalldata = String(calldataHex || "").replace(/^0[xX]/, "");
+        var cleanPayer = _stripAccountPrefix(rawPayer);
+        var cleanCalldata = String(calldataHex || "").trim().replace(/^0[xX]/, "");
         var mentionsArr = Array.isArray(mentions) ? mentions.map(function (m) {
-            return String(m || "").replace(/^Public\//, "").replace(/^Private\//, "");
+            return _stripAccountPrefix(m);
         }) : [];
         var mentionsJson = typeof mentions === "string" ? mentions : JSON.stringify(mentionsArr);
         var descText = description || ("Smart contract call proposed by " + provider.dappName);
@@ -485,6 +489,80 @@ Item {
                     payer_id: cleanPayer,
                     summary: descText,
                     effects: "Invoke Program " + cleanProgram.substring(0, 12) + "... (" + Math.floor(cleanCalldata.length / 2) + " bytes)"
+                });
+            }
+            if (callback)
+                callback(res);
+        });
+    }
+
+    // Propose an arbitrary multi-actor public transaction (`send_pub_tx_paid_by`).
+    // Supports per-actor `program_id` (including `"native"` / `"NATIVE_TOKEN_PROGRAM_ID"`),
+    // dual signer grants in a single tx, and `public_pda` admission seeds (`seed_hex`).
+    //
+    // `mentions`: array of objects (or JSON string), each with:
+    //   - { kind: "public", account_id, program_id, authorizes? }
+    //   - { kind: "public_no_sign", account_id, program_id, authorizes? }
+    //   - { kind: "public_pda", program_id, seed_hex, pda_program?, authorizes? }
+    // `options`: optional { rootIndex?: number, payerId?: string, description?: string }
+    function proposePubTx(mentions, calldataHex, options, callback) {
+        if (typeof options === "function") {
+            callback = options;
+            options = ({});
+        }
+        options = options || ({});
+        if (!provider.sessionId) {
+            if (callback)
+                callback({
+                    ok: false,
+                    error: "No active Wallez session"
+                });
+            return;
+        }
+        var mentionsArr = Array.isArray(mentions) ? mentions.map(function (m) {
+            var item = {
+                kind: String(m.kind || "public"),
+                program_id: _stripAccountPrefix(m.program_id || m.programId || "")
+            };
+            if (m.account_id || m.accountId)
+                item.account_id = _stripAccountPrefix(m.account_id || m.accountId);
+            if (m.pda_program || m.pdaProgram)
+                item.pda_program = _stripAccountPrefix(m.pda_program || m.pdaProgram);
+            if (m.seed_hex || m.seedHex)
+                item.seed_hex = String(m.seed_hex || m.seedHex).trim().replace(/^0[xX]/, "");
+            if (typeof m.authorizes === "boolean")
+                item.authorizes = m.authorizes;
+            return item;
+        }) : [];
+        var mentionsJson = typeof mentions === "string" ? mentions : JSON.stringify(mentionsArr);
+        var rootIndex = typeof options.rootIndex === "number" ? options.rootIndex : 0;
+        var rawPayer = options.payerId !== undefined ? options.payerId : (provider.activeAccount ? provider.activeAccount.account_id : "");
+        var cleanPayer = _stripAccountPrefix(rawPayer);
+        var cleanCalldata = String(calldataHex || "").trim().replace(/^0[xX]/, "");
+        var descText = options.description || ("Multi-actor public tx proposed by " + provider.dappName);
+        var rootProgram = (mentionsArr.length > rootIndex && mentionsArr[rootIndex].program_id) ? mentionsArr[rootIndex].program_id : "";
+
+        invoke("proposePubTx", [provider.sessionId, mentionsJson, rootIndex, cleanPayer, cleanCalldata, descText], function (res) {
+            if (res && res.ok && res.status === "pending_approval" && res.request_id) {
+                var progs = [];
+                var pdaCount = 0;
+                for (var i = 0; i < mentionsArr.length; i++) {
+                    var pid = mentionsArr[i].program_id;
+                    if (pid && progs.indexOf(pid) === -1)
+                        progs.push(pid);
+                    if (mentionsArr[i].kind === "public_pda")
+                        pdaCount += 1;
+                }
+                _registerApprovalEnvelope(res.request_id, {
+                    request_id: res.request_id,
+                    session_id: provider.sessionId,
+                    dapp_name: provider.dappName,
+                    dapp_identity: provider.dappName,
+                    request_kind: "pub_tx",
+                    program_id: rootProgram,
+                    payer_id: cleanPayer,
+                    summary: descText,
+                    effects: "Multi-actor tx (" + mentionsArr.length + " mentions, " + progs.length + " program(s), " + pdaCount + " PDA(s), " + Math.floor(cleanCalldata.length / 2) + " bytes)"
                 });
             }
             if (callback)
