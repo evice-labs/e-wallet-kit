@@ -8,10 +8,33 @@ Item {
     property string dappName: "Logos dApp"
     property string dappIcon: ""
     property int apiVersion: 1
+    // "standard" (default) | "proof_only" | "custom"
+    property string connectionMode: "standard"
+    // Optional granular capability list: ["NftMembershipProof", "AccountRead", "AccountPropose", "NftRead", "NftProposeTransfer", "IdentityRead", "IdentityPropose"]
+    property var requestedCapabilities: []
+    property var grantedCapabilities: []
     property var requestedGrants: ["IdentityRead", "IdentityPropose"]
 
     // Reactive Session State
     readonly property bool isHostAvailable: typeof logos !== "undefined" && typeof logos.callModule === "function"
+    readonly property bool requestsProofCapability: connectionMode === "proof_only" || (Array.isArray(requestedCapabilities) && requestedCapabilities.indexOf("NftMembershipProof") !== -1)
+    readonly property bool requestsAccountAccess: {
+        if (connectionMode === "proof_only")
+            return false;
+        if (Array.isArray(requestedCapabilities) && requestedCapabilities.length > 0) {
+            return requestedCapabilities.indexOf("AccountRead") !== -1 || requestedCapabilities.indexOf("AccountPropose") !== -1 || requestedCapabilities.indexOf("NftRead") !== -1 || requestedCapabilities.indexOf("NftProposeTransfer") !== -1;
+        }
+        return true;
+    }
+    readonly property bool requestsNftRead: Array.isArray(requestedCapabilities) && requestedCapabilities.indexOf("NftRead") !== -1
+    readonly property bool requestsNftTransfer: Array.isArray(requestedCapabilities) && requestedCapabilities.indexOf("NftProposeTransfer") !== -1
+    readonly property bool requestsIdentity: {
+        if (Array.isArray(requestedCapabilities) && requestedCapabilities.length > 0) {
+            return requestedCapabilities.indexOf("IdentityRead") !== -1 || requestedCapabilities.indexOf("IdentityPropose") !== -1;
+        }
+        return Array.isArray(requestedGrants) && requestedGrants.length > 0;
+    }
+    readonly property bool isProofOnly: isConnected && grantedCapabilities.indexOf("NftMembershipProof") !== -1 && accounts.length === 0 && !hasCapability("AccountRead") && !hasCapability("NftRead")
     property bool isConnected: false
     property bool isConnecting: false
     property string sessionId: ""
@@ -116,6 +139,10 @@ Item {
         }
     }
 
+    function hasCapability(cap) {
+        return Array.isArray(provider.grantedCapabilities) && provider.grantedCapabilities.indexOf(cap) !== -1;
+    }
+
     // Connect Handshake
     function connect(selectedIdOrCallback, maybeCallback) {
         var cb = (typeof selectedIdOrCallback === "function") ? selectedIdOrCallback : maybeCallback;
@@ -126,8 +153,32 @@ Item {
             if (cb)
                 cb({
                     ok: true,
-                    session_id: provider.sessionId
+                    session_id: provider.sessionId,
+                    proof_only: provider.isProofOnly,
+                    granted_capabilities: provider.grantedCapabilities
                 });
+            return;
+        }
+
+        if (provider.connectionMode === "proof_only") {
+            connectWithCapabilities({
+                proof: true,
+                accountAccess: false,
+                nftRead: false,
+                nftTransfer: false,
+                identity: false
+            }, cb);
+            return;
+        }
+
+        if (Array.isArray(provider.requestedCapabilities) && provider.requestedCapabilities.length > 0) {
+            connectWithCapabilities({
+                proof: provider.requestsProofCapability,
+                accountAccess: provider.requestedCapabilities.indexOf("AccountRead") !== -1 || provider.requestedCapabilities.indexOf("AccountPropose") !== -1,
+                nftRead: provider.requestsNftRead,
+                nftTransfer: provider.requestsNftTransfer,
+                identity: provider.requestsIdentity
+            }, cb);
             return;
         }
 
@@ -138,6 +189,170 @@ Item {
         provider._pendingConnectCallback = cb || null;
 
         _attemptConnect(cb);
+    }
+
+    // Unbundled capability-based connection handshake.
+    // `selection`: { proof?: bool, accountAccess?: bool, nftRead?: bool, nftTransfer?: bool, identity?: bool }
+    function connectWithCapabilities(selection, callback) {
+        var sel = selection || ({});
+        if (provider.isConnected && provider.sessionId) {
+            if (callback)
+                callback({
+                    ok: true,
+                    session_id: provider.sessionId,
+                    proof_only: provider.isProofOnly,
+                    granted_capabilities: provider.grantedCapabilities
+                });
+            return;
+        }
+
+        provider.lastError = "";
+        provider.isConnecting = true;
+        provider.statusMessage = (sel.proof && !sel.accountAccess && !sel.nftRead && !sel.nftTransfer) ? "Connecting (Proof Only)..." : "Connecting to Wallez Core...";
+
+        invoke("connectDApp", [provider.dappName, provider.apiVersion], function (res) {
+            if (!res || !res.ok || !res.session_id) {
+                provider.isConnecting = false;
+                provider.isConnected = false;
+                var friendlyErr = formatErrorMessage(res ? res.error : "");
+                provider.statusMessage = friendlyErr;
+                provider.lastError = friendlyErr;
+                provider.errorOccurred("connectDApp", friendlyErr);
+                if (callback)
+                    callback({
+                        ok: false,
+                        error: friendlyErr
+                    });
+                return;
+            }
+
+            provider.sessionId = res.session_id;
+            var granted = [];
+
+            function finishHandshake() {
+                provider.grantedCapabilities = granted;
+                provider.isConnecting = false;
+                provider.isConnected = true;
+                provider.lastError = "";
+                provider.statusMessage = provider.isProofOnly ? "Connected (Proof Only)" : "Connected";
+                provider.connected(provider.activeAccount);
+                if (callback)
+                    callback({
+                        ok: true,
+                        session_id: provider.sessionId,
+                        proof_only: provider.isProofOnly,
+                        granted_capabilities: granted
+                    });
+            }
+
+            function maybeAcquireIdentity() {
+                if (sel.identity === true && provider.requestsIdentity) {
+                    var capsToGrant = [];
+                    if (Array.isArray(provider.requestedCapabilities) && provider.requestedCapabilities.length > 0) {
+                        if (provider.requestedCapabilities.indexOf("IdentityRead") !== -1)
+                            capsToGrant.push("IdentityRead");
+                        if (provider.requestedCapabilities.indexOf("IdentityPropose") !== -1)
+                            capsToGrant.push("IdentityPropose");
+                    } else if (Array.isArray(provider.requestedGrants)) {
+                        capsToGrant = provider.requestedGrants.slice();
+                    }
+                    var idx = 0;
+                    function nextIdGrant() {
+                        if (idx >= capsToGrant.length) {
+                            loadIdentityCommitment(finishHandshake);
+                            return;
+                        }
+                        var gName = capsToGrant[idx++];
+                        invoke("requestIdentityAccess", [provider.sessionId, gName], function (gRes) {
+                            if (gRes && gRes.ok)
+                                granted.push(gName);
+                            nextIdGrant();
+                        });
+                    }
+                    nextIdGrant();
+                } else {
+                    finishHandshake();
+                }
+            }
+
+            function maybeGrantProof() {
+                if (sel.proof === true) {
+                    invoke("grantSessionCapability", [provider.sessionId, "", "nft_membership_proof"], function (pRes) {
+                        if (pRes && pRes.ok) {
+                            granted.push("NftMembershipProof");
+                        }
+                        maybeAcquireIdentity();
+                    });
+                } else {
+                    maybeAcquireIdentity();
+                }
+            }
+
+            var wantsAnyAccountOrNft = !!(sel.accountAccess || sel.nftRead || sel.nftTransfer);
+            if (!wantsAnyAccountOrNft) {
+                provider.accounts = [];
+                provider.activeAccount = null;
+                provider.activeAddress = "";
+                maybeGrantProof();
+                return;
+            }
+
+            invoke("listAllAccounts", [], function (allRes) {
+                if (allRes && allRes.ok && Array.isArray(allRes.accounts) && allRes.accounts.length > 0) {
+                    var accList = allRes.accounts;
+                    var chosen = accList[0];
+                    if (provider.selectedAccountId) {
+                        for (var k = 0; k < accList.length; k++) {
+                            if (accList[k].account_id === provider.selectedAccountId) {
+                                chosen = accList[k];
+                                break;
+                            }
+                        }
+                    }
+                    var targetIds = provider.selectedAccountId ? [chosen.account_id] : accList.map(function (a) {
+                        return a.account_id;
+                    });
+                    var wantPropose = Array.isArray(provider.requestedCapabilities) && provider.requestedCapabilities.length > 0 ? (provider.requestedCapabilities.indexOf("AccountPropose") !== -1) : true;
+                    for (var i = 0; i < targetIds.length; i++) {
+                        var tid = targetIds[i];
+                        if (!tid)
+                            continue;
+                        if (sel.accountAccess === true) {
+                            invoke("grantAccountAccess", [provider.sessionId, tid, "read"]);
+                            if (wantPropose)
+                                invoke("grantAccountAccess", [provider.sessionId, tid, "propose"]);
+                        }
+                        if (sel.nftRead === true) {
+                            invoke("grantAccountAccess", [provider.sessionId, tid, "nft_read"]);
+                        }
+                        if (sel.nftTransfer === true) {
+                            invoke("grantAccountAccess", [provider.sessionId, tid, "nft_propose_transfer"]);
+                        }
+                    }
+                    if (sel.accountAccess === true) {
+                        granted.push("AccountRead");
+                        if (wantPropose)
+                            granted.push("AccountPropose");
+                        provider.accounts = provider.selectedAccountId ? [chosen] : accList;
+                        provider.activeAccount = chosen;
+                        provider.activeAddress = chosen.canonical_address || chosen.account_id;
+                        provider.selectedAccountId = chosen.account_id || "";
+                        provider.accountChanged(provider.activeAccount);
+                    } else {
+                        // NFT capabilities approved for selected account without exposing native balances/account enumeration
+                        provider.accounts = [];
+                        provider.activeAccount = null;
+                        provider.activeAddress = "";
+                        provider.selectedAccountId = chosen.account_id || "";
+                    }
+                    if (sel.nftRead === true)
+                        granted.push("NftRead");
+                    if (sel.nftTransfer === true)
+                        granted.push("NftProposeTransfer");
+                }
+                maybeGrantProof();
+            });
+        });
     }
 
     function _attemptConnect(callback) {
@@ -151,6 +366,17 @@ Item {
                 loadAccounts(function () {
                     // Step 2: Acquire Identity Grants if requested
                     acquireGrants(function () {
+                        var stdCaps = [];
+                        if (provider.accounts && provider.accounts.length > 0) {
+                            stdCaps.push("AccountRead");
+                            stdCaps.push("AccountPropose");
+                        }
+                        if (Array.isArray(provider.requestedGrants)) {
+                            for (var gIdx = 0; gIdx < provider.requestedGrants.length; gIdx++) {
+                                stdCaps.push(provider.requestedGrants[gIdx]);
+                            }
+                        }
+                        provider.grantedCapabilities = stdCaps;
                         provider.isConnecting = false;
                         provider.isConnected = true;
                         provider.lastError = "";
@@ -249,6 +475,7 @@ Item {
         provider.sessionId = "";
         provider.isConnected = false;
         provider.isConnecting = false;
+        provider.grantedCapabilities = [];
         provider.activeAccount = null;
         provider.activeAddress = "";
         provider.voterCommitment = "";
@@ -594,6 +821,189 @@ Item {
                     amount: String(amountUnits),
                     summary: "Transfer " + String(amountUnits) + " units to " + toAddressOrName,
                     effects: "Debit " + String(amountUnits) + " units from " + fromAcc.substring(0, 12) + "..."
+                });
+            }
+            if (callback)
+                callback(res);
+        });
+    }
+
+    // Request a private NFT collection membership proof (`ProofOnly`, no account access required).
+    // `options`: optional { nftProgramId?, gateAccountId?, gateProgramId?, ringKeysHex?, anchorBlockId?, validityBlocks? }
+    function requestProofOnly(collectionId, context, options, callback) {
+        if (typeof options === "function") {
+            callback = options;
+            options = ({});
+        }
+        options = options || ({});
+        if (!provider.sessionId) {
+            if (callback)
+                callback({
+                    ok: false,
+                    error: "No active Wallez session"
+                });
+            return;
+        }
+        var cleanCol = _stripAccountPrefix(collectionId);
+        var ctxStr = String(context || "").trim();
+        var validityBlocks = Number(options.validityBlocks || options.validity_blocks || 0);
+        var optsObj = ({});
+        if (options.nftProgramId || options.nft_program_id)
+            optsObj.nft_program_id = _stripAccountPrefix(options.nftProgramId || options.nft_program_id);
+        if (options.gateAccountId || options.gate_account_id)
+            optsObj.gate_account_id = _stripAccountPrefix(options.gateAccountId || options.gate_account_id);
+        if (options.gateProgramId || options.gate_program_id)
+            optsObj.gate_program_id = _stripAccountPrefix(options.gateProgramId || options.gate_program_id);
+        if (Array.isArray(options.ringKeysHex || options.ring_keys_hex))
+            optsObj.ring_keys_hex = options.ringKeysHex || options.ring_keys_hex;
+        if (options.anchorBlockId !== undefined || options.anchor_block_id !== undefined)
+            optsObj.anchor_block_id = Number(options.anchorBlockId !== undefined ? options.anchorBlockId : options.anchor_block_id);
+        var optsJson = Object.keys(optsObj).length > 0 ? JSON.stringify(optsObj) : "";
+
+        invoke("dappRequestMembershipProof", [provider.sessionId, cleanCol, ctxStr, validityBlocks, optsJson], function (res) {
+            if (res && res.ok && res.request_id) {
+                var winLabel = validityBlocks > 0 ? (validityBlocks + " blocks") : "1,200 blocks (default)";
+                _registerApprovalEnvelope(res.request_id, {
+                    request_id: res.request_id,
+                    session_id: provider.sessionId,
+                    dapp_name: provider.dappName,
+                    dapp_identity: provider.dappName,
+                    request_kind: "nft_membership_proof",
+                    prompt_category: "proof_request",
+                    program_id: optsObj.gate_program_id || optsObj.nft_program_id || "",
+                    collection_id: cleanCol,
+                    context: ctxStr,
+                    grants_account_access: false,
+                    summary: "Prove membership in collection " + Client.truncateAddress(cleanCol, 10, 6) + " for '" + ctxStr + "'",
+                    effects: "Generate ZK membership proof (Proof Only, valid " + winLabel + ")",
+                    discloses: ["Confirms ownership of at least one NFT in collection " + cleanCol, "Scoped to gating context '" + ctxStr + "' (" + winLabel + ")"],
+                    does_not_disclose: ["Does NOT reveal wallet addresses or public keys", "Does NOT reveal account balances or NFT inventory", "Does NOT reveal specific token ID or holding account", "Approving does NOT grant account access"]
+                });
+            }
+            if (callback)
+                callback(res);
+        });
+    }
+
+    // Verify a collection membership proof directly off-chain without submitting a transaction.
+    function verifyMembershipProof(proofPayload, expectedCollectionId, expectedContext, options, callback) {
+        if (typeof options === "function") {
+            callback = options;
+            options = ({});
+        }
+        options = options || ({});
+        var payloadStr = (typeof proofPayload === "string") ? proofPayload : JSON.stringify(proofPayload);
+        var cleanCol = _stripAccountPrefix(expectedCollectionId);
+        var ctxStr = String(expectedContext || "").trim();
+        var optsJson = (typeof options === "string") ? options : (Object.keys(options).length > 0 ? JSON.stringify(options) : "");
+        invoke("verifyNftMembershipProof", [payloadStr, cleanCol, ctxStr, optsJson], function (res) {
+            if (callback)
+                callback(res);
+        });
+    }
+
+    // Query pending or terminal request status (returns `status: "proof_ready"` with `proof` when ready).
+    function getRequestStatus(requestId, callback) {
+        if (!requestId) {
+            if (callback)
+                callback({
+                    ok: false,
+                    error: "Missing request ID"
+                });
+            return;
+        }
+        invoke("getRequestStatus", [requestId], function (res) {
+            if (callback)
+                callback(res);
+        });
+    }
+
+    // Enumerate NFT holdings for a session granted `NftRead`.
+    function getNfts(accountId, includeEmpty, callback) {
+        if (typeof accountId === "function") {
+            callback = accountId;
+            accountId = "";
+            includeEmpty = false;
+        } else if (typeof includeEmpty === "function") {
+            callback = includeEmpty;
+            includeEmpty = false;
+        }
+        if (!provider.sessionId) {
+            if (callback)
+                callback({
+                    ok: false,
+                    error: "No active Wallez session"
+                });
+            return;
+        }
+        var targetAcc = _stripAccountPrefix(accountId || (provider.activeAccount ? provider.activeAccount.account_id : provider.selectedAccountId));
+        invoke("dappListNfts", [provider.sessionId, targetAcc, !!includeEmpty], function (res) {
+            if (callback)
+                callback(res);
+        });
+    }
+
+    // Enumerate NFT collections for a session granted `NftRead`.
+    function getNftCollections(accountId, callback) {
+        if (typeof accountId === "function") {
+            callback = accountId;
+            accountId = "";
+        }
+        if (!provider.sessionId) {
+            if (callback)
+                callback({
+                    ok: false,
+                    error: "No active Wallez session"
+                });
+            return;
+        }
+        var targetAcc = _stripAccountPrefix(accountId || (provider.activeAccount ? provider.activeAccount.account_id : provider.selectedAccountId));
+        invoke("dappListNftCollections", [provider.sessionId, targetAcc], function (res) {
+            if (callback)
+                callback(res);
+        });
+    }
+
+    // Propose an NFT transfer (requires `NftProposeTransfer` grant and triggers explicit approval modal).
+    // `options`: optional { nftProgramId?, definitionId?, holdingKind?, scope? }
+    function proposeNftTransfer(fromAccount, toAddressOrKeys, options, callback) {
+        if (typeof options === "function") {
+            callback = options;
+            options = ({});
+        }
+        options = options || ({});
+        if (!provider.sessionId) {
+            if (callback)
+                callback({
+                    ok: false,
+                    error: "No active Wallez session"
+                });
+            return;
+        }
+        var cleanFrom = _stripAccountPrefix(fromAccount || (provider.activeAccount ? provider.activeAccount.account_id : provider.selectedAccountId));
+        var progId = _stripAccountPrefix(options.nftProgramId || options.nft_program_id || "");
+        var defId = _stripAccountPrefix(options.definitionId || options.definition_id || "");
+        var holdingKind = String(options.holdingKind || options.holding_kind || "");
+        var transferScope = String(options.scope || "single_asset");
+        invoke("transferNft", [provider.sessionId, cleanFrom, String(toAddressOrKeys || ""), progId, defId], function (res) {
+            if (res && res.ok && res.request_id) {
+                _registerApprovalEnvelope(res.request_id, {
+                    request_id: res.request_id,
+                    session_id: provider.sessionId,
+                    dapp_name: provider.dappName,
+                    dapp_identity: provider.dappName,
+                    request_kind: "nft_transfer",
+                    prompt_category: "nft_transfer",
+                    program_id: progId,
+                    collection_id: defId,
+                    asset_id: cleanFrom,
+                    holding_kind: holdingKind,
+                    transfer_scope: transferScope,
+                    payer_id: cleanFrom,
+                    to: String(toAddressOrKeys || ""),
+                    grants_account_access: true,
+                    summary: "Transfer single NFT from " + Client.truncateAddress(cleanFrom, 10, 6) + " to " + Client.truncateAddress(String(toAddressOrKeys || ""), 10, 6),
+                    effects: "Transfer single NFT holding " + cleanFrom + (defId ? (" (collection " + defId + ")") : "")
                 });
             }
             if (callback)
