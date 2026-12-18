@@ -100,8 +100,17 @@ RowLayout {
 | `dappName` | `string` | `"Logos dApp"` | The public name of your application shown in permission prompts and Wallez Activity Feed. |
 | `dappIcon` | `string` | `""` | Optional icon URL/path displayed in `ConnectModal` when valid. |
 | `apiVersion` | `int` | `1` | Capability negotiation protocol version passed to `connectDApp`. |
+| `connectionMode` | `string` | `"standard"` | Connection flow mode: `"standard"` (default account access + optional grants), `"proof_only"` (standalone membership proof session with zero account/balance access), or `"custom"` (explicit capability matrix). |
+| `requestedCapabilities` | `var` | `[]` | Optional capability array requested during handshake (e.g. `["nft_membership_proof", "nft_read", "account_read"]`). |
+| `grantedCapabilities` | `var` | `[]` | Read-only array of capabilities actively granted to the current session. |
+| `requestsProofCapability` | `bool` | `false` | Opts into requesting `nft_membership_proof` without bundling account access. |
+| `requestsAccountAccess` | `bool` | `true` | Controls whether account `read`/`propose` permissions are requested (automatically `false` in `"proof_only"` mode). |
+| `requestsNftRead` | `bool` | `false` | Requests `nft_read` permission for `getNfts` and `getNftCollections`. |
+| `requestsNftTransfer` | `bool` | `false` | Requests `nft_propose_transfer` permission for `proposeNftTransfer`. |
+| `requestsIdentity` | `bool` | `true` | Controls whether configured `requestedGrants` (`IdentityRead` / `IdentityPropose`) are requested during connection. |
 | `requestedGrants` | `var` | `["IdentityRead", "IdentityPropose"]` | Array of requested permission grants from the Evice Identity Stack. |
 | `isConnected` | `bool` | `false` | Read-only reactive flag indicating if an active session is established. |
+| `isProofOnly` | `bool` | `false` | Read-only flag indicating whether the active session has only `nft_membership_proof` (`ProofOnly`) with zero account access. |
 | `isConnecting` | `bool` | `false` | Read-only flag set to `true` while handshake or grant requests are pending. |
 | `sessionId` | `string` | `""` | The unique session identifier assigned by Wallez Core. |
 | `activeAccount` | `var` | `null` | The active account object containing `account_id`, `canonical_address`, `balance`, etc. |
@@ -119,7 +128,15 @@ RowLayout {
 | `warmup` | *(none)* | `void` | Pre-warms the `QRemoteObjectReplica` IPC connection to `e_wallet_core`. Called automatically on `Component.onCompleted` and `ConnectModal.open()`. |
 | `loadAvailableAccounts` | `callback` | `{ ok, accounts }` | Fetches available wallet accounts before handshake so the user can choose which account to connect in `ConnectModal`. |
 | `selectAccount` | `accountId` | `void` | Switches the active account for the current dApp session and emits `accountChanged`. |
-| `connect` | `selectedIdOrCallback, callback` | `{ ok, session_id, error? }` | Initiates the dApp connection handshake (with automatic cold-start replica retry), grants `read`/`propose` access to the selected account, and acquires configured identity grants. |
+| `hasCapability` | `capability` | `bool` | Returns `true` if `capability` is present in `grantedCapabilities`. |
+| `connect` | `selectedIdOrCallback, callback` | `{ ok, session_id, error? }` | Initiates the dApp connection handshake according to `connectionMode` (`"standard"`, `"proof_only"`, or `"custom"`), granting only approved capabilities. |
+| `connectWithCapabilities` | `options, callback` | `{ ok, session_id, granted_capabilities, error? }` | Connects with explicit unbundled capability selections (`grantProof`, `grantAccount`, `grantNftRead`, `grantNftTransfer`, `grantIdentity`, `accountId`). |
+| `requestProofOnly` | `collectionId, context, validityBlocks, optionsOrCallback, callback` | `{ ok, request_id, status }` | Connects automatically in `"proof_only"` mode if needed, queues an unbundled `dappRequestMembershipProof` prompt in Wallez, and registers an approval envelope. |
+| `verifyMembershipProof` | `proofPayload, expectedCollectionId, expectedContext, options, callback` | `{ ok, valid, code, ... }` | Deterministically verifies a membership proof via `verifyNftMembershipProof`. |
+| `getRequestStatus` | `requestId, callback` | `{ ok, status, proof_json?, tx_hash? }` | Queries the resolution state of a pending approval (`pending_approval`, `proof_ready`, `submitted`, `rejected`). |
+| `getNfts` | `callback` | `{ ok, nfts }` | Lists owned NFTs for sessions granted `nft_read` via `dappListNfts`. |
+| `getNftCollections` | `callback` | `{ ok, collections }` | Lists grouped NFT collections for sessions granted `nft_read` via `dappListNftCollections`. |
+| `proposeNftTransfer` | `toAddressOrName, nftProgramId, definitionId, fromAccount, callback` | `{ ok, request_id, status }` | Proposes an NFT transfer via `transferNft` and registers an unbundled approval envelope. |
 | `disconnect` | `callback` | `{ ok }` | Cleans up pending approval envelopes, revokes the active session on `e_wallet_core`, and resets local reactive state. Called automatically on `Component.onDestruction`. |
 | `deriveNullifier` | `scopeId, callback` | `{ ok, nullifier }` | Computes a deterministic, unlinkable scoped nullifier for a specific domain (e.g. proposal ID). |
 | `signAttestation` | `scopeId, payload, callback` | `{ ok, signature }` | Encodes `payload` as raw lowercase hex (`Client.toHex`) and produces a 64-byte BIP-340 Schnorr signature using the scoped citizen credential. |
@@ -138,6 +155,9 @@ RowLayout {
 | `connectModal` | `ConnectModal` | `null` | Optional reference to a `ConnectModal` to display when clicked in a disconnected state. |
 | `autoPromptModal` | `bool` | `true` | If `true`, clicking the button when disconnected opens the `connectModal`. If `false`, directly calls `provider.connect()`. |
 
+#### Behavior & Badge States
+- Displays a `"Proof-Only"` status pill (green border/badge) when `provider.isConnected && provider.isProofOnly`, distinguishing standalone membership-proof sessions from full account connections.
+
 ### `ConnectModal`
 
 #### Properties & Methods
@@ -146,6 +166,8 @@ RowLayout {
 | `provider` | `Provider` | *(Required)* Reference to the `Provider` instance. |
 | `open()` | `function()` | Opens and displays the modal dialog with an animated fade-in backdrop. |
 | `close()` | `function()` | Closes and hides the modal dialog. |
+
+Supports standalone **Proof-Only** sessions (skipping `loadAvailableAccounts()` so no wallet account list is fetched) as well as interactive per-capability checkboxes so users can selectively grant proof generation while declining account/NFT/identity access.
 
 ## Security Model & Best Practices
 

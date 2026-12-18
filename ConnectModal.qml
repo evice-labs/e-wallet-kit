@@ -12,6 +12,29 @@ Item {
 
     required property var provider
     property bool isDropdownOpen: false
+    property bool allowProof: true
+    property bool allowAccountAccess: true
+    property bool allowNftRead: true
+    property bool allowNftTransfer: true
+    property bool allowIdentity: true
+
+    readonly property bool hasCapabilityMatrix: !!(modal.provider && Array.isArray(modal.provider.requestedCapabilities) && modal.provider.requestedCapabilities.length > 0)
+    readonly property bool isPureProofOnly: !!(modal.provider && (!modal.provider.requestsAccountAccess || (modal.hasCapabilityMatrix && !modal.allowAccountAccess && (!modal.provider.requestsNftRead || !modal.allowNftRead) && (!modal.provider.requestsNftTransfer || !modal.allowNftTransfer))))
+    readonly property bool needsAccountSelection: {
+        if (!modal.provider || !modal.provider.requestsAccountAccess)
+            return false;
+        if (!modal.hasCapabilityMatrix)
+            return true;
+        return modal.allowAccountAccess || (modal.provider.requestsNftRead && modal.allowNftRead) || (modal.provider.requestsNftTransfer && modal.allowNftTransfer);
+    }
+    readonly property bool hasAnyApprovedCapability: {
+        if (!modal.provider)
+            return false;
+        if (!modal.hasCapabilityMatrix)
+            return true;
+        return (modal.provider.requestsProofCapability && modal.allowProof) || (modal.hasAccountCapabilityRequest && modal.allowAccountAccess) || (modal.provider.requestsNftRead && modal.allowNftRead) || (modal.provider.requestsNftTransfer && modal.allowNftTransfer) || (modal.provider.requestsIdentity && modal.allowIdentity);
+    }
+    readonly property bool hasAccountCapabilityRequest: !!(modal.provider && (!modal.hasCapabilityMatrix || modal.provider.requestedCapabilities.indexOf("AccountRead") !== -1 || modal.provider.requestedCapabilities.indexOf("AccountPropose") !== -1))
 
     Theme {
         id: theme
@@ -53,10 +76,15 @@ Item {
         modal.isDropdownOpen = false;
         if (modal.provider) {
             modal.provider.lastError = "";
+            modal.allowProof = modal.provider.requestsProofCapability;
+            modal.allowAccountAccess = modal.hasAccountCapabilityRequest;
+            modal.allowNftRead = modal.provider.requestsNftRead;
+            modal.allowNftTransfer = modal.provider.requestsNftTransfer;
+            modal.allowIdentity = modal.provider.requestsIdentity;
             if (typeof modal.provider.warmup === "function") {
                 modal.provider.warmup();
             }
-            if (typeof modal.provider.loadAvailableAccounts === "function") {
+            if (modal.provider.requestsAccountAccess && typeof modal.provider.loadAvailableAccounts === "function") {
                 modal.provider.loadAvailableAccounts();
             }
         }
@@ -146,7 +174,7 @@ Item {
                     }
 
                     Text {
-                        text: "wants to connect to your Wallez account"
+                        text: modal.isPureProofOnly ? "requests private collection proof access ONLY" : "wants to connect to your Wallez account"
                         color: theme.textSecondary
                         font.family: theme.fontFamily
                         font.pixelSize: theme.secondaryText
@@ -161,50 +189,299 @@ Item {
                 color: theme.borderSubtle
             }
 
-            // Permissions Requested List
+            // Permissions Requested List (Unbundled: ProofOnly vs Account vs NFT Capabilities)
             ColumnLayout {
                 id: permsLayout
                 Layout.fillWidth: true
-                spacing: 10
+                spacing: 8
 
                 Text {
-                    text: "Requested Permissions"
+                    text: modal.hasCapabilityMatrix ? "Approve Capabilities Independently" : "Requested Permissions"
                     color: theme.textPrimary
                     font.family: theme.fontFamily
                     font.pixelSize: theme.primaryText
                     font.weight: Font.DemiBold
                 }
 
-                RowLayout {
-                    spacing: 8
-                    Text {
-                        text: "✓"
-                        color: theme.statusSuccess
-                        font.bold: true
-                        font.pixelSize: theme.secondaryText
-                    }
-                    Text {
-                        text: "View account address and balances"
-                        color: theme.textSecondary
-                        font.family: theme.fontFamily
-                        font.pixelSize: theme.secondaryText
+                // Pure ProofOnly Disclosure Banner
+                Rectangle {
+                    visible: modal.isPureProofOnly && modal.provider && modal.provider.requestsProofCapability && modal.allowProof
+                    Layout.fillWidth: true
+                    implicitHeight: proofBannerCol.implicitHeight + 16
+                    radius: theme.radiusButton
+                    color: Qt.rgba(0.0, 0.90, 0.46, 0.09)
+                    border.color: Qt.rgba(0.0, 0.90, 0.46, 0.45)
+                    border.width: 1
+
+                    ColumnLayout {
+                        id: proofBannerCol
+                        anchors.fill: parent
+                        anchors.margins: 8
+                        spacing: 4
+
+                        Text {
+                            text: "PROOF ONLY • ZERO ACCOUNT ACCESS"
+                            color: theme.statusSuccess
+                            font.family: theme.fontMono
+                            font.pixelSize: theme.badgeText
+                            font.weight: Font.Bold
+                        }
+
+                        Text {
+                            Layout.fillWidth: true
+                            text: "Can only request per-context proof of collection membership. Cannot see your addresses, balances, NFT list, specific token, or propose transactions."
+                            color: theme.textSecondary
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.secondaryText
+                            wrapMode: Text.WordWrap
+                        }
                     }
                 }
 
-                RowLayout {
+                // Default summary rows (when capability matrix not specified)
+                ColumnLayout {
+                    visible: !modal.hasCapabilityMatrix && modal.provider && modal.provider.requestsAccountAccess
+                    Layout.fillWidth: true
                     spacing: 8
-                    visible: modal.provider && modal.provider.requestedGrants && modal.provider.requestedGrants.length > 0
-                    Text {
-                        text: "✓"
-                        color: theme.statusSuccess
-                        font.bold: true
-                        font.pixelSize: theme.secondaryText
+
+                    RowLayout {
+                        spacing: 8
+                        Text {
+                            text: "✓"
+                            color: theme.statusSuccess
+                            font.bold: true
+                            font.pixelSize: theme.secondaryText
+                        }
+                        Text {
+                            text: "View account address and balances"
+                            color: theme.textSecondary
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.secondaryText
+                        }
                     }
-                    Text {
-                        text: "Request identity proof & scoped nullifiers"
-                        color: theme.textSecondary
-                        font.family: theme.fontFamily
-                        font.pixelSize: theme.secondaryText
+
+                    RowLayout {
+                        spacing: 8
+                        visible: modal.provider && modal.provider.requestedGrants && modal.provider.requestedGrants.length > 0
+                        Text {
+                            text: "✓"
+                            color: theme.statusSuccess
+                            font.bold: true
+                            font.pixelSize: theme.secondaryText
+                        }
+                        Text {
+                            text: "Request identity proof & scoped nullifiers"
+                            color: theme.textSecondary
+                            font.family: theme.fontFamily
+                            font.pixelSize: theme.secondaryText
+                        }
+                    }
+                }
+
+                // Independent capability toggle rows (when capability matrix requested)
+                ColumnLayout {
+                    visible: modal.hasCapabilityMatrix
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    // 1. Private Collection Membership Proof toggle
+                    Rectangle {
+                        visible: !!(modal.provider && modal.provider.requestsProofCapability)
+                        Layout.fillWidth: true
+                        implicitHeight: proofToggleRow.implicitHeight + 14
+                        radius: theme.radiusButton
+                        color: modal.allowProof ? Qt.rgba(0.0, 0.90, 0.46, 0.10) : theme.bgSurface
+                        border.color: modal.allowProof ? theme.statusSuccess : theme.borderSubtle
+                        border.width: 1
+
+                        RowLayout {
+                            id: proofToggleRow
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 8
+
+                            Text {
+                                text: modal.allowProof ? "☑" : "☐"
+                                color: modal.allowProof ? theme.statusSuccess : theme.textMuted
+                                font.pixelSize: theme.primaryText
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text {
+                                    text: "Private Collection Membership Proof"
+                                    color: theme.textPrimary
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.secondaryText
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Proof only; never shares account address or token ID."
+                                    color: theme.textMuted
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.badgeText
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: modal.allowProof = !modal.allowProof
+                        }
+                    }
+
+                    // 2. Account Access toggle (independent from Proof)
+                    Rectangle {
+                        visible: modal.hasAccountCapabilityRequest
+                        Layout.fillWidth: true
+                        implicitHeight: accToggleRow.implicitHeight + 14
+                        radius: theme.radiusButton
+                        color: modal.allowAccountAccess ? Qt.rgba(0.04, 0.44, 0.96, 0.12) : theme.bgSurface
+                        border.color: modal.allowAccountAccess ? theme.borderActive : theme.borderSubtle
+                        border.width: 1
+
+                        RowLayout {
+                            id: accToggleRow
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 8
+
+                            Text {
+                                text: modal.allowAccountAccess ? "☑" : "☐"
+                                color: modal.allowAccountAccess ? theme.btnPrimaryTop : theme.textMuted
+                                font.pixelSize: theme.primaryText
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text {
+                                    text: "Account Access (Addresses, Balances & Tx)"
+                                    color: theme.textPrimary
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.secondaryText
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Optional; you may decline account access while approving proofs."
+                                    color: theme.textMuted
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.badgeText
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: modal.allowAccountAccess = !modal.allowAccountAccess
+                        }
+                    }
+
+                    // 3. NFT Enumeration toggle
+                    Rectangle {
+                        visible: !!(modal.provider && modal.provider.requestsNftRead)
+                        Layout.fillWidth: true
+                        implicitHeight: nftReadToggleRow.implicitHeight + 14
+                        radius: theme.radiusButton
+                        color: modal.allowNftRead ? Qt.rgba(0.66, 0.33, 0.97, 0.12) : theme.bgSurface
+                        border.color: modal.allowNftRead ? theme.statusShielded : theme.borderSubtle
+                        border.width: 1
+
+                        RowLayout {
+                            id: nftReadToggleRow
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 8
+
+                            Text {
+                                text: modal.allowNftRead ? "☑" : "☐"
+                                color: modal.allowNftRead ? theme.statusShielded : theme.textMuted
+                                font.pixelSize: theme.primaryText
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text {
+                                    text: "Enumerate Account NFTs & Collections"
+                                    color: theme.textPrimary
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.secondaryText
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Allows listing owned NFT items in the selected account."
+                                    color: theme.textMuted
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.badgeText
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: modal.allowNftRead = !modal.allowNftRead
+                        }
+                    }
+
+                    // 4. NFT Transfers toggle
+                    Rectangle {
+                        visible: !!(modal.provider && modal.provider.requestsNftTransfer)
+                        Layout.fillWidth: true
+                        implicitHeight: nftTxToggleRow.implicitHeight + 14
+                        radius: theme.radiusButton
+                        color: modal.allowNftTransfer ? Qt.rgba(1.0, 0.52, 0.22, 0.10) : theme.bgSurface
+                        border.color: modal.allowNftTransfer ? theme.accentOrange : theme.borderSubtle
+                        border.width: 1
+
+                        RowLayout {
+                            id: nftTxToggleRow
+                            anchors.fill: parent
+                            anchors.margins: 8
+                            spacing: 8
+
+                            Text {
+                                text: modal.allowNftTransfer ? "☑" : "☐"
+                                color: modal.allowNftTransfer ? theme.accentOrange : theme.textMuted
+                                font.pixelSize: theme.primaryText
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text {
+                                    text: "Propose NFT Transfers (Per-Asset Prompt)"
+                                    color: theme.textPrimary
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.secondaryText
+                                    font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Each transfer still opens an explicit single-asset approval modal."
+                                    color: theme.textMuted
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.badgeText
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: modal.allowNftTransfer = !modal.allowNftTransfer
+                        }
                     }
                 }
             }
@@ -214,15 +491,15 @@ Item {
                 Layout.fillWidth: true
                 implicitHeight: 1
                 color: theme.borderSubtle
-                visible: modal.provider && modal.provider.availableAccounts && modal.provider.availableAccounts.length > 0
+                visible: modal.needsAccountSelection && modal.provider && modal.provider.availableAccounts && modal.provider.availableAccounts.length > 0
             }
 
-            // Account Selection Dropdown
+            // Account Selection Dropdown (hidden in ProofOnly or when Account & NFT toggles are declined)
             ColumnLayout {
                 id: accountSelectorLayout
                 Layout.fillWidth: true
                 spacing: 8
-                visible: modal.provider && modal.provider.availableAccounts && modal.provider.availableAccounts.length > 0
+                visible: modal.needsAccountSelection && modal.provider && modal.provider.availableAccounts && modal.provider.availableAccounts.length > 0
 
                 Text {
                     text: "Select Account"
@@ -230,6 +507,16 @@ Item {
                     font.family: theme.fontFamily
                     font.pixelSize: theme.primaryText
                     font.weight: Font.DemiBold
+                }
+
+                Text {
+                    visible: !!(modal.selectedAccObj && modal.selectedAccObj.is_private && modal.provider && modal.provider.requestsNftRead && modal.allowNftRead)
+                    Layout.fillWidth: true
+                    text: "Shielded account selected: approving grants explicit NFT enumeration for this private account."
+                    color: theme.statusShielded
+                    font.family: theme.fontFamily
+                    font.pixelSize: theme.badgeText
+                    wrapMode: Text.WordWrap
                 }
 
                 // First / Active Selected Account Card
@@ -481,11 +768,18 @@ Item {
                     Layout.preferredWidth: 1
                     implicitHeight: 36
                     radius: theme.radiusButton
+                    opacity: modal.hasAnyApprovedCapability ? 1.0 : 0.45
                     color: connectMouse.pressed ? theme.btnPrimaryPressed : (connectMouse.containsMouse ? theme.btnPrimaryHoverTop : theme.btnPrimaryTop)
 
                     Text {
                         anchors.centerIn: parent
-                        text: modal.provider && modal.provider.isConnecting ? "Connecting..." : "Connect Wallet"
+                        text: {
+                            if (modal.provider && modal.provider.isConnecting)
+                                return "Connecting...";
+                            if (modal.isPureProofOnly)
+                                return "Connect (Proof Only)";
+                            return "Connect Wallet";
+                        }
                         color: theme.textPrimary
                         font.family: theme.fontFamily
                         font.pixelSize: theme.primaryText
@@ -495,15 +789,35 @@ Item {
                     MouseArea {
                         id: connectMouse
                         anchors.fill: parent
+                        enabled: modal.hasAnyApprovedCapability
                         hoverEnabled: true
-                        cursorShape: Qt.PointingHandCursor
+                        cursorShape: enabled ? Qt.PointingHandCursor : Qt.ForbiddenCursor
                         onClicked: {
-                            if (modal.provider) {
-                                modal.provider.connect(modal.provider.selectedAccountId, function (res) {
-                                    if (res && res.ok) {
-                                        modal.close();
-                                    }
-                                });
+                            if (!modal.provider)
+                                return;
+                            var onDone = function (res) {
+                                if (res && res.ok) {
+                                    modal.close();
+                                }
+                            };
+                            if (modal.provider.connectionMode === "proof_only") {
+                                modal.provider.connectWithCapabilities({
+                                    proof: true,
+                                    accountAccess: false,
+                                    nftRead: false,
+                                    nftTransfer: false,
+                                    identity: false
+                                }, onDone);
+                            } else if (modal.hasCapabilityMatrix) {
+                                modal.provider.connectWithCapabilities({
+                                    proof: !!(modal.provider.requestsProofCapability && modal.allowProof),
+                                    accountAccess: !!(modal.hasAccountCapabilityRequest && modal.allowAccountAccess),
+                                    nftRead: !!(modal.provider.requestsNftRead && modal.allowNftRead),
+                                    nftTransfer: !!(modal.provider.requestsNftTransfer && modal.allowNftTransfer),
+                                    identity: !!(modal.provider.requestsIdentity && modal.allowIdentity)
+                                }, onDone);
+                            } else {
+                                modal.provider.connect(modal.provider.selectedAccountId, onDone);
                             }
                         }
                     }

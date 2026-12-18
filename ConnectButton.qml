@@ -87,23 +87,32 @@ Item {
             visible: control.provider.isConnected
             spacing: 8
 
-            // Connected Account Pill
+            // Connected Account / Proof-Only Pill
             Rectangle {
                 implicitHeight: 32
                 implicitWidth: accountRow.implicitWidth + 20
                 radius: theme.radiusButton
-                color: theme.bgSurface
-                border.color: theme.btnSecondaryBorderSides
+                color: control.provider.isProofOnly ? Qt.rgba(0.0, 0.90, 0.46, 0.12) : theme.bgSurface
+                border.color: control.provider.isProofOnly ? theme.statusSuccess : theme.btnSecondaryBorderSides
                 border.width: 1
 
                 RowLayout {
                     id: accountRow
                     anchors.centerIn: parent
+                    spacing: 6
 
-                    // Truncated Address Text
+                    Rectangle {
+                        visible: control.provider.isProofOnly
+                        width: 6
+                        height: 6
+                        radius: 3
+                        color: theme.statusSuccess
+                    }
+
+                    // Truncated Address or Proof-Only Label
                     Text {
-                        text: Client.truncateAddress(control.provider.activeAddress, 11, 4)
-                        color: theme.textPrimary
+                        text: control.provider.isProofOnly ? "Proof-Only" : Client.truncateAddress(control.provider.activeAddress, 11, 4)
+                        color: control.provider.isProofOnly ? theme.statusSuccess : theme.textPrimary
                         font.family: theme.fontMono
                         font.pixelSize: theme.secondaryText
                         font.weight: Font.Medium
