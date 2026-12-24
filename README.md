@@ -6,7 +6,7 @@
 - **Official Drop-in UI**: Production-ready `<ConnectButton />` and `<ConnectModal />` components out of the box, with inline error feedback when the host wallet is locked or uninitialized.
 - **Real-Time Reactive State & Lifecycle Management**: Instant bindings for `isConnected`, `activeAddress`, `voterCommitment`, and `accounts`, with automatic IPC replica warm-up on mount, automatic session revocation on component destruction, and reactive session invalidation detection when the wallet locks or revokes access.
 - **Built-in ZK Identity Accountability**: Support for the [Evice Identity Stack](https://github.com/evice-labs/e-identity-stack) (deterministic scoped nullifiers & raw hex-encoded BIP-340 Schnorr signatures).
-- **Interactive Approval Synchronization**: Automatic cross-module approval envelope registration and cleanup (`proposeContractCall`, `proposePubTx`, `proposeTransfer`, `cancelRequest`) for seamless `ApprovalModal` handshakes in Wallez.
+- **Interactive Approval Synchronization**: Automatic cross-module approval envelope registration and cleanup (`proposeContractCall`, `proposePubTx`, `proposeTransfer`, `requestProofOnly`, `submitGateProof`, `cancelRequest`) for seamless `ApprovalModal` handshakes in Wallez.
 
 ## Installation
 
@@ -130,13 +130,15 @@ RowLayout {
 | `selectAccount` | `accountId` | `void` | Switches the active account for the current dApp session and emits `accountChanged`. |
 | `hasCapability` | `capability` | `bool` | Returns `true` if `capability` is present in `grantedCapabilities`. |
 | `connect` | `selectedIdOrCallback, callback` | `{ ok, session_id, error? }` | Initiates the dApp connection handshake according to `connectionMode` (`"standard"`, `"proof_only"`, or `"custom"`), granting only approved capabilities. |
-| `connectWithCapabilities` | `options, callback` | `{ ok, session_id, granted_capabilities, error? }` | Connects with explicit unbundled capability selections (`grantProof`, `grantAccount`, `grantNftRead`, `grantNftTransfer`, `grantIdentity`, `accountId`). |
-| `requestProofOnly` | `collectionId, context, validityBlocks, optionsOrCallback, callback` | `{ ok, request_id, status }` | Connects automatically in `"proof_only"` mode if needed, queues an unbundled `dappRequestMembershipProof` prompt in Wallez, and registers an approval envelope. |
-| `verifyMembershipProof` | `proofPayload, expectedCollectionId, expectedContext, options, callback` | `{ ok, valid, code, ... }` | Deterministically verifies a membership proof via `verifyNftMembershipProof`. |
-| `getRequestStatus` | `requestId, callback` | `{ ok, status, proof_json?, tx_hash? }` | Queries the resolution state of a pending approval (`pending_approval`, `proof_ready`, `submitted`, `rejected`). |
-| `getNfts` | `callback` | `{ ok, nfts }` | Lists owned NFTs for sessions granted `nft_read` via `dappListNfts`. |
-| `getNftCollections` | `callback` | `{ ok, collections }` | Lists grouped NFT collections for sessions granted `nft_read` via `dappListNftCollections`. |
-| `proposeNftTransfer` | `toAddressOrName, nftProgramId, definitionId, fromAccount, callback` | `{ ok, request_id, status }` | Proposes an NFT transfer via `transferNft` and registers an unbundled approval envelope. |
+| `connectWithCapabilities` | `selection, callback` | `{ ok, session_id, proof_only, granted_capabilities, error? }` | Connects with explicit unbundled capability selections (`{ proof?, accountAccess?, nftRead?, nftTransfer?, identity? }`). |
+| `requestProofOnly` | `collectionId, context, options?, callback` | `{ ok, request_id, status }` | Requests an unbundled `dappRequestMembershipProof` prompt in Wallez (`ProofOnly`, zero account access) and registers an approval envelope. `options`: `{ nftProgramId?, gateAccountId?, gateProgramId?, ringKeysHex?, anchorBlockId?, validityBlocks? }`. |
+| `verifyMembershipProof` | `proofPayload, expectedCollectionId, expectedContext, options?, callback` | `{ ok, valid, code, ... }` | Deterministically verifies a membership proof directly via `verifyNftMembershipProof` without submitting a transaction. |
+| `getNftGateState` | `gateAccountId, gateProgramId?, callback` | `{ ok, initialized, collection_id, nft_program_id, anchor_block_id, ring_size, verified_action_count, ... }` | Inspects an initialized on-chain `nft-gate-verifier` actor state without requiring account access. |
+| `submitGateProof` | `gateAccountId, expectedContext, submissionId, proofPayload, options?, callback` | `{ ok, request_id, status }` | Submits a private membership proof to an on-chain gate program (`ProofOnly`) via `dappSubmitNftGateProof` and registers an `nft_gate_action` approval envelope. `options`: `{ gateProgramId?, collectionId? }`. |
+| `getRequestStatus` | `requestId, callback` | `{ ok, status, proof?, bundle_json?, tx_hash?, block_id? }` | Queries the resolution state of a pending approval (`pending_approval`, `proof_ready`, `submitted`, `confirmed`, `rejected`). |
+| `getNfts` | `accountId?, includeEmpty?, callback` | `{ ok, nfts }` | Lists owned NFTs for sessions granted `nft_read` via `dappListNfts`. |
+| `getNftCollections` | `accountId?, callback` | `{ ok, collections }` | Lists grouped NFT collections for sessions granted `nft_read` via `dappListNftCollections`. |
+| `proposeNftTransfer` | `fromAccount, toAddressOrKeys, options?, callback` | `{ ok, request_id, status }` | Proposes an NFT transfer via `transferNft` and registers an unbundled approval envelope. `options`: `{ nftProgramId?, definitionId?, holdingKind?, scope? }`. |
 | `disconnect` | `callback` | `{ ok }` | Cleans up pending approval envelopes, revokes the active session on `e_wallet_core`, and resets local reactive state. Called automatically on `Component.onDestruction`. |
 | `deriveNullifier` | `scopeId, callback` | `{ ok, nullifier }` | Computes a deterministic, unlinkable scoped nullifier for a specific domain (e.g. proposal ID). |
 | `signAttestation` | `scopeId, payload, callback` | `{ ok, signature }` | Encodes `payload` as raw lowercase hex (`Client.toHex`) and produces a 64-byte BIP-340 Schnorr signature using the scoped citizen credential. |

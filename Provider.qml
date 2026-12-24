@@ -1011,6 +1011,76 @@ Item {
         });
     }
 
+    // Inspect an initialized on-chain NFT gate actor state (no account access required).
+    function getNftGateState(gateAccountId, gateProgramId, callback) {
+        if (typeof gateProgramId === "function") {
+            callback = gateProgramId;
+            gateProgramId = "";
+        }
+        var cleanGate = _stripAccountPrefix(gateAccountId);
+        var cleanProg = _stripAccountPrefix(gateProgramId || "");
+        if (!cleanGate) {
+            if (callback)
+                callback({
+                    ok: false,
+                    error: "Missing gate account ID"
+                });
+            return;
+        }
+        invoke("getNftGateState", [cleanGate, cleanProg], function (res) {
+            if (callback)
+                callback(res);
+        });
+    }
+
+    // Submit a private membership proof to an on-chain gate program (`ProofOnly`).
+    // Works with ONLY `NftMembershipProof`; never exposes wallet accounts to the dApp.
+    // `options`: optional { gateProgramId?, collectionId? }
+    function submitGateProof(gateAccountId, expectedContext, submissionId, proofPayload, options, callback) {
+        if (typeof options === "function") {
+            callback = options;
+            options = ({});
+        }
+        options = options || ({});
+        if (!provider.sessionId) {
+            if (callback)
+                callback({
+                    ok: false,
+                    error: "No active Wallez session"
+                });
+            return;
+        }
+        var cleanGateAcc = _stripAccountPrefix(gateAccountId);
+        var cleanGateProg = _stripAccountPrefix(options.gateProgramId || options.gate_program_id || "");
+        var cleanCol = _stripAccountPrefix(options.collectionId || options.collection_id || "");
+        var ctxStr = String(expectedContext || "").trim();
+        var subStr = String(submissionId || "").trim();
+        var payloadStr = (typeof proofPayload === "string") ? proofPayload : JSON.stringify(proofPayload);
+
+        invoke("dappSubmitNftGateProof", [provider.sessionId, cleanGateAcc, cleanGateProg, ctxStr, subStr, payloadStr], function (res) {
+            if (res && res.ok && res.request_id) {
+                _registerApprovalEnvelope(res.request_id, {
+                    request_id: res.request_id,
+                    session_id: provider.sessionId,
+                    dapp_name: provider.dappName,
+                    dapp_identity: provider.dappName,
+                    request_kind: "nft_gate_action",
+                    prompt_category: "nft_gate_action",
+                    program_id: cleanGateProg,
+                    collection_id: cleanCol,
+                    context: ctxStr,
+                    grants_account_access: false,
+                    summary: "Verify private membership proof on gate " + Client.truncateAddress(cleanGateAcc, 10, 6) + " for '" + ctxStr + "'",
+                    effects: "Submit ZK proof on-chain to gate " + cleanGateAcc + " (Proof Only, no account disclosure to dApp)",
+                    discloses: ["Submits zero-knowledge membership proof for this collection to the gate program", "Emits anonymous GateVerified event with attribution ID and context nullifier", "Uses an internal wallet public account solely to pay LEZ network gas without disclosing it to the dApp"],
+                    does_not_disclose: ["Does NOT reveal wallet addresses or public keys to the requesting dApp", "Does NOT reveal account balances or NFT inventory", "Does NOT reveal which specific token proves membership", "Approving does NOT grant account access to this dApp"]
+                });
+            }
+            if (callback)
+                callback(res);
+        });
+    }
+
     // Cancel a pending transaction approval request
     function cancelRequest(requestId, callback) {
         if (!requestId) {
