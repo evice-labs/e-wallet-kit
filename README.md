@@ -18,7 +18,7 @@ Add `wallez-kit` as a non-flake Nix input in your Basecamp dApp's `flake.nix` (a
     logos-module-builder.url = "github:logos-co/logos-module-builder";
     e_wallet_core.url = "github:evice-labs/e-wallet-core";
     wallez-kit = {
-      url = "github:evice-labs/e-wallet-kit/v3.0.0";
+      url = "github:evice-labs/e-wallet-kit/v4.0.0";
       flake = false;
     };
   };
