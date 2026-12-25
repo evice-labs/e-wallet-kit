@@ -35,6 +35,23 @@ Item {
         return (modal.provider.requestsProofCapability && modal.allowProof) || (modal.hasAccountCapabilityRequest && modal.allowAccountAccess) || (modal.provider.requestsNftRead && modal.allowNftRead) || (modal.provider.requestsNftTransfer && modal.allowNftTransfer) || (modal.provider.requestsIdentity && modal.allowIdentity);
     }
     readonly property bool hasAccountCapabilityRequest: !!(modal.provider && (!modal.hasCapabilityMatrix || modal.provider.requestedCapabilities.indexOf("AccountRead") !== -1 || modal.provider.requestedCapabilities.indexOf("AccountPropose") !== -1))
+    readonly property int requestedCapabilityCount: {
+        if (!modal.provider || !modal.hasCapabilityMatrix)
+            return 0;
+        var count = 0;
+        if (modal.provider.requestsProofCapability)
+            count++;
+        if (modal.hasAccountCapabilityRequest)
+            count++;
+        if (modal.provider.requestsNftRead)
+            count++;
+        if (modal.provider.requestsNftTransfer)
+            count++;
+        if (modal.provider.requestsIdentity)
+            count++;
+        return count;
+    }
+    readonly property bool isMultiCapabilityRequest: !!(modal.hasCapabilityMatrix && modal.requestedCapabilityCount > 1 && modal.provider && modal.provider.connectionMode !== "proof_only")
 
     Theme {
         id: theme
@@ -189,132 +206,301 @@ Item {
                 color: theme.borderSubtle
             }
 
-            // Permissions Requested List (Unbundled: ProofOnly vs Account vs NFT Capabilities)
+            // Permissions Requested List
             ColumnLayout {
                 id: permsLayout
                 Layout.fillWidth: true
-                spacing: 8
+                spacing: 10
 
-                Text {
-                    text: modal.hasCapabilityMatrix ? "Approve Capabilities Independently" : "Requested Permissions"
-                    color: theme.textPrimary
-                    font.family: theme.fontFamily
-                    font.pixelSize: theme.primaryText
-                    font.weight: Font.DemiBold
-                }
-
-                // Pure ProofOnly Disclosure Banner
-                Rectangle {
-                    visible: modal.isPureProofOnly && modal.provider && modal.provider.requestsProofCapability && modal.allowProof
+                ColumnLayout {
                     Layout.fillWidth: true
-                    implicitHeight: proofBannerCol.implicitHeight + 16
-                    radius: theme.radiusButton
-                    color: Qt.rgba(0.0, 0.90, 0.46, 0.09)
-                    border.color: Qt.rgba(0.0, 0.90, 0.46, 0.45)
-                    border.width: 1
+                    spacing: 2
 
-                    ColumnLayout {
-                        id: proofBannerCol
-                        anchors.fill: parent
-                        anchors.margins: 8
-                        spacing: 4
+                    Text {
+                        text: "Requested Permissions"
+                        color: theme.textPrimary
+                        font.family: theme.fontFamily
+                        font.pixelSize: theme.primaryText
+                        font.weight: Font.DemiBold
+                    }
 
-                        Text {
-                            text: "PROOF ONLY • ZERO ACCOUNT ACCESS"
-                            color: theme.statusSuccess
-                            font.family: theme.fontMono
-                            font.pixelSize: theme.badgeText
-                            font.weight: Font.Bold
-                        }
-
-                        Text {
-                            Layout.fillWidth: true
-                            text: "Can only request per-context proof of collection membership. Cannot see your addresses, balances, NFT list, specific token, or propose transactions."
-                            color: theme.textSecondary
-                            font.family: theme.fontFamily
-                            font.pixelSize: theme.secondaryText
-                            wrapMode: Text.WordWrap
-                        }
+                    Text {
+                        visible: modal.isMultiCapabilityRequest
+                        Layout.fillWidth: true
+                        text: "Choose which permissions to grant"
+                        color: theme.textMuted
+                        font.family: theme.fontFamily
+                        font.pixelSize: theme.badgeText
                     }
                 }
 
-                // Default summary rows (when capability matrix not specified)
+                // Single-capability, proof-only, and standard checklist rows
                 ColumnLayout {
-                    visible: !modal.hasCapabilityMatrix && modal.provider && modal.provider.requestsAccountAccess
+                    visible: !modal.isMultiCapabilityRequest
                     Layout.fillWidth: true
                     spacing: 8
 
-                    RowLayout {
+                    // Proof-only checklist points
+                    ColumnLayout {
+                        visible: !!(modal.isPureProofOnly && modal.provider && modal.provider.requestsProofCapability)
+                        Layout.fillWidth: true
                         spacing: 8
-                        Text {
-                            text: "✓"
-                            color: theme.statusSuccess
-                            font.bold: true
-                            font.pixelSize: theme.secondaryText
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Request private collection membership proofs"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
                         }
-                        Text {
-                            text: "View account address and balances"
-                            color: theme.textSecondary
-                            font.family: theme.fontFamily
-                            font.pixelSize: theme.secondaryText
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "No access to wallet addresses, balances, or NFT list"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Cannot reveal specific token IDs or propose transactions"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
                         }
                     }
 
-                    RowLayout {
+                    // Standard mode checklist rows (when capability matrix not specified)
+                    ColumnLayout {
+                        visible: !modal.hasCapabilityMatrix && modal.provider && modal.provider.requestsAccountAccess
+                        Layout.fillWidth: true
                         spacing: 8
-                        visible: modal.provider && modal.provider.requestedGrants && modal.provider.requestedGrants.length > 0
-                        Text {
-                            text: "✓"
-                            color: theme.statusSuccess
-                            font.bold: true
-                            font.pixelSize: theme.secondaryText
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "View account address and balances"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
                         }
-                        Text {
-                            text: "Request identity proof & scoped nullifiers"
-                            color: theme.textSecondary
-                            font.family: theme.fontFamily
-                            font.pixelSize: theme.secondaryText
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            spacing: 8
+                            visible: modal.provider && modal.provider.requestedGrants && modal.provider.requestedGrants.length > 0
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Request identity proof & scoped nullifiers"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    // Single-capability matrix rows (non-proof-only)
+                    ColumnLayout {
+                        visible: modal.hasCapabilityMatrix && !(modal.isPureProofOnly && modal.provider && modal.provider.requestsProofCapability)
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        RowLayout {
+                            visible: modal.hasAccountCapabilityRequest
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "View account address, balances, and propose transactions"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        RowLayout {
+                            visible: !!(modal.provider && modal.provider.requestsNftRead)
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "List owned NFTs and collections in the selected account"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        RowLayout {
+                            visible: !!(modal.provider && modal.provider.requestsNftTransfer)
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Propose NFT transfers (each requires single-asset approval)"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
+                        }
+
+                        RowLayout {
+                            visible: !!(modal.provider && modal.provider.requestsIdentity)
+                            Layout.fillWidth: true
+                            spacing: 8
+                            Text {
+                                Layout.alignment: Qt.AlignTop
+                                text: "✓"
+                                color: theme.statusSuccess
+                                font.bold: true
+                                font.pixelSize: theme.secondaryText
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                text: "Request identity proof & scoped nullifiers"
+                                color: theme.textSecondary
+                                font.family: theme.fontFamily
+                                font.pixelSize: theme.secondaryText
+                                wrapMode: Text.WordWrap
+                            }
                         }
                     }
                 }
 
-                // Independent capability toggle rows (when capability matrix requested)
+                // Multi-capability interactive checklist rows
                 ColumnLayout {
-                    visible: modal.hasCapabilityMatrix
+                    visible: modal.isMultiCapabilityRequest
                     Layout.fillWidth: true
-                    spacing: 6
+                    spacing: 4
 
                     // 1. Private Collection Membership Proof toggle
                     Rectangle {
                         visible: !!(modal.provider && modal.provider.requestsProofCapability)
                         Layout.fillWidth: true
-                        implicitHeight: proofToggleRow.implicitHeight + 14
+                        implicitHeight: proofToggleRow.implicitHeight + 12
                         radius: theme.radiusButton
-                        color: modal.allowProof ? Qt.rgba(0.0, 0.90, 0.46, 0.10) : theme.bgSurface
-                        border.color: modal.allowProof ? theme.statusSuccess : theme.borderSubtle
-                        border.width: 1
+                        color: proofToggleMouse.containsMouse ? theme.bgSurface : "transparent"
 
                         RowLayout {
                             id: proofToggleRow
                             anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 8
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 6
+                            spacing: 10
 
-                            Text {
-                                text: modal.allowProof ? "☑" : "☐"
-                                color: modal.allowProof ? theme.statusSuccess : theme.textMuted
-                                font.pixelSize: theme.primaryText
+                            Rectangle {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 1
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                radius: theme.radiusSmall
+                                color: modal.allowProof ? Qt.rgba(0.0, 0.90, 0.46, 0.14) : "transparent"
+                                border.color: modal.allowProof ? theme.statusSuccess : theme.textMuted
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: modal.allowProof
+                                    text: "✓"
+                                    color: theme.statusSuccess
+                                    font.bold: true
+                                    font.pixelSize: theme.badgeText
+                                }
                             }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 1
                                 Text {
+                                    Layout.fillWidth: true
                                     text: "Private Collection Membership Proof"
                                     color: theme.textPrimary
                                     font.family: theme.fontFamily
                                     font.pixelSize: theme.secondaryText
                                     font.weight: Font.DemiBold
+                                    wrapMode: Text.WordWrap
                                 }
                                 Text {
                                     Layout.fillWidth: true
@@ -328,7 +514,9 @@ Item {
                         }
 
                         MouseArea {
+                            id: proofToggleMouse
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: modal.allowProof = !modal.allowProof
                         }
@@ -338,33 +526,50 @@ Item {
                     Rectangle {
                         visible: modal.hasAccountCapabilityRequest
                         Layout.fillWidth: true
-                        implicitHeight: accToggleRow.implicitHeight + 14
+                        implicitHeight: accToggleRow.implicitHeight + 12
                         radius: theme.radiusButton
-                        color: modal.allowAccountAccess ? Qt.rgba(0.04, 0.44, 0.96, 0.12) : theme.bgSurface
-                        border.color: modal.allowAccountAccess ? theme.borderActive : theme.borderSubtle
-                        border.width: 1
+                        color: accToggleMouse.containsMouse ? theme.bgSurface : "transparent"
 
                         RowLayout {
                             id: accToggleRow
                             anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 8
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 6
+                            spacing: 10
 
-                            Text {
-                                text: modal.allowAccountAccess ? "☑" : "☐"
-                                color: modal.allowAccountAccess ? theme.btnPrimaryTop : theme.textMuted
-                                font.pixelSize: theme.primaryText
+                            Rectangle {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 1
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                radius: theme.radiusSmall
+                                color: modal.allowAccountAccess ? Qt.rgba(0.0, 0.90, 0.46, 0.14) : "transparent"
+                                border.color: modal.allowAccountAccess ? theme.statusSuccess : theme.textMuted
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: modal.allowAccountAccess
+                                    text: "✓"
+                                    color: theme.statusSuccess
+                                    font.bold: true
+                                    font.pixelSize: theme.badgeText
+                                }
                             }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 1
                                 Text {
+                                    Layout.fillWidth: true
                                     text: "Account Access (Addresses, Balances & Tx)"
                                     color: theme.textPrimary
                                     font.family: theme.fontFamily
                                     font.pixelSize: theme.secondaryText
                                     font.weight: Font.DemiBold
+                                    wrapMode: Text.WordWrap
                                 }
                                 Text {
                                     Layout.fillWidth: true
@@ -378,7 +583,9 @@ Item {
                         }
 
                         MouseArea {
+                            id: accToggleMouse
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: modal.allowAccountAccess = !modal.allowAccountAccess
                         }
@@ -388,33 +595,50 @@ Item {
                     Rectangle {
                         visible: !!(modal.provider && modal.provider.requestsNftRead)
                         Layout.fillWidth: true
-                        implicitHeight: nftReadToggleRow.implicitHeight + 14
+                        implicitHeight: nftReadToggleRow.implicitHeight + 12
                         radius: theme.radiusButton
-                        color: modal.allowNftRead ? Qt.rgba(0.66, 0.33, 0.97, 0.12) : theme.bgSurface
-                        border.color: modal.allowNftRead ? theme.statusShielded : theme.borderSubtle
-                        border.width: 1
+                        color: nftReadToggleMouse.containsMouse ? theme.bgSurface : "transparent"
 
                         RowLayout {
                             id: nftReadToggleRow
                             anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 8
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 6
+                            spacing: 10
 
-                            Text {
-                                text: modal.allowNftRead ? "☑" : "☐"
-                                color: modal.allowNftRead ? theme.statusShielded : theme.textMuted
-                                font.pixelSize: theme.primaryText
+                            Rectangle {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 1
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                radius: theme.radiusSmall
+                                color: modal.allowNftRead ? Qt.rgba(0.0, 0.90, 0.46, 0.14) : "transparent"
+                                border.color: modal.allowNftRead ? theme.statusSuccess : theme.textMuted
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: modal.allowNftRead
+                                    text: "✓"
+                                    color: theme.statusSuccess
+                                    font.bold: true
+                                    font.pixelSize: theme.badgeText
+                                }
                             }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 1
                                 Text {
+                                    Layout.fillWidth: true
                                     text: "Enumerate Account NFTs & Collections"
                                     color: theme.textPrimary
                                     font.family: theme.fontFamily
                                     font.pixelSize: theme.secondaryText
                                     font.weight: Font.DemiBold
+                                    wrapMode: Text.WordWrap
                                 }
                                 Text {
                                     Layout.fillWidth: true
@@ -428,7 +652,9 @@ Item {
                         }
 
                         MouseArea {
+                            id: nftReadToggleMouse
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: modal.allowNftRead = !modal.allowNftRead
                         }
@@ -438,33 +664,50 @@ Item {
                     Rectangle {
                         visible: !!(modal.provider && modal.provider.requestsNftTransfer)
                         Layout.fillWidth: true
-                        implicitHeight: nftTxToggleRow.implicitHeight + 14
+                        implicitHeight: nftTxToggleRow.implicitHeight + 12
                         radius: theme.radiusButton
-                        color: modal.allowNftTransfer ? Qt.rgba(1.0, 0.52, 0.22, 0.10) : theme.bgSurface
-                        border.color: modal.allowNftTransfer ? theme.accentOrange : theme.borderSubtle
-                        border.width: 1
+                        color: nftTxToggleMouse.containsMouse ? theme.bgSurface : "transparent"
 
                         RowLayout {
                             id: nftTxToggleRow
                             anchors.fill: parent
-                            anchors.margins: 8
-                            spacing: 8
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 6
+                            spacing: 10
 
-                            Text {
-                                text: modal.allowNftTransfer ? "☑" : "☐"
-                                color: modal.allowNftTransfer ? theme.accentOrange : theme.textMuted
-                                font.pixelSize: theme.primaryText
+                            Rectangle {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 1
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                radius: theme.radiusSmall
+                                color: modal.allowNftTransfer ? Qt.rgba(0.0, 0.90, 0.46, 0.14) : "transparent"
+                                border.color: modal.allowNftTransfer ? theme.statusSuccess : theme.textMuted
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: modal.allowNftTransfer
+                                    text: "✓"
+                                    color: theme.statusSuccess
+                                    font.bold: true
+                                    font.pixelSize: theme.badgeText
+                                }
                             }
 
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 1
                                 Text {
+                                    Layout.fillWidth: true
                                     text: "Propose NFT Transfers (Per-Asset Prompt)"
                                     color: theme.textPrimary
                                     font.family: theme.fontFamily
                                     font.pixelSize: theme.secondaryText
                                     font.weight: Font.DemiBold
+                                    wrapMode: Text.WordWrap
                                 }
                                 Text {
                                     Layout.fillWidth: true
@@ -478,9 +721,80 @@ Item {
                         }
 
                         MouseArea {
+                            id: nftTxToggleMouse
                             anchors.fill: parent
+                            hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: modal.allowNftTransfer = !modal.allowNftTransfer
+                        }
+                    }
+
+                    // 5. Identity proof & scoped nullifiers toggle
+                    Rectangle {
+                        visible: !!(modal.provider && modal.provider.requestsIdentity)
+                        Layout.fillWidth: true
+                        implicitHeight: idToggleRow.implicitHeight + 12
+                        radius: theme.radiusButton
+                        color: idToggleMouse.containsMouse ? theme.bgSurface : "transparent"
+
+                        RowLayout {
+                            id: idToggleRow
+                            anchors.fill: parent
+                            anchors.leftMargin: 4
+                            anchors.rightMargin: 4
+                            anchors.topMargin: 6
+                            anchors.bottomMargin: 6
+                            spacing: 10
+
+                            Rectangle {
+                                Layout.alignment: Qt.AlignTop
+                                Layout.topMargin: 1
+                                Layout.preferredWidth: 16
+                                Layout.preferredHeight: 16
+                                radius: theme.radiusSmall
+                                color: modal.allowIdentity ? Qt.rgba(0.0, 0.90, 0.46, 0.14) : "transparent"
+                                border.color: modal.allowIdentity ? theme.statusSuccess : theme.textMuted
+                                border.width: 1
+
+                                Text {
+                                    anchors.centerIn: parent
+                                    visible: modal.allowIdentity
+                                    text: "✓"
+                                    color: theme.statusSuccess
+                                    font.bold: true
+                                    font.pixelSize: theme.badgeText
+                                }
+                            }
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 1
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Identity Proof & Scoped Nullifiers"
+                                    color: theme.textPrimary
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.secondaryText
+                                    font.weight: Font.DemiBold
+                                    wrapMode: Text.WordWrap
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: "Allows requesting identity proofs scoped to this dApp."
+                                    color: theme.textMuted
+                                    font.family: theme.fontFamily
+                                    font.pixelSize: theme.badgeText
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            id: idToggleMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: modal.allowIdentity = !modal.allowIdentity
                         }
                     }
                 }
