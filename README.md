@@ -101,16 +101,16 @@ RowLayout {
 | `dappIcon` | `string` | `""` | Optional icon URL/path displayed in `ConnectModal` when valid. |
 | `apiVersion` | `int` | `1` | Capability negotiation protocol version passed to `connectDApp`. |
 | `connectionMode` | `string` | `"standard"` | Connection flow mode: `"standard"` (default account access + optional grants), `"proof_only"` (standalone membership proof session with zero account/balance access), or `"custom"` (explicit capability matrix). |
-| `requestedCapabilities` | `var` | `[]` | Optional capability array requested during handshake (e.g. `["nft_membership_proof", "nft_read", "account_read"]`). |
+| `requestedCapabilities` | `var` | `[]` | Optional capability array requested during handshake (e.g. `["NftMembershipProof", "NftRead", "AccountRead"]`). |
 | `grantedCapabilities` | `var` | `[]` | Read-only array of capabilities actively granted to the current session. |
-| `requestsProofCapability` | `bool` | `false` | Opts into requesting `nft_membership_proof` without bundling account access. |
+| `requestsProofCapability` | `bool` | `false` | Opts into requesting `NftMembershipProof` without bundling account access. |
 | `requestsAccountAccess` | `bool` | `true` | Controls whether account `read`/`propose` permissions are requested (automatically `false` in `"proof_only"` mode). |
-| `requestsNftRead` | `bool` | `false` | Requests `nft_read` permission for `getNfts` and `getNftCollections`. |
-| `requestsNftTransfer` | `bool` | `false` | Requests `nft_propose_transfer` permission for `proposeNftTransfer`. |
+| `requestsNftRead` | `bool` | `false` | Requests `NftRead` permission for `getNfts` and `getNftCollections`. |
+| `requestsNftTransfer` | `bool` | `false` | Requests `NftProposeTransfer` permission for `proposeNftTransfer`. |
 | `requestsIdentity` | `bool` | `true` | Controls whether configured `requestedGrants` (`IdentityRead` / `IdentityPropose`) are requested during connection. |
 | `requestedGrants` | `var` | `["IdentityRead", "IdentityPropose"]` | Array of requested permission grants from the Evice Identity Stack. |
 | `isConnected` | `bool` | `false` | Read-only reactive flag indicating if an active session is established. |
-| `isProofOnly` | `bool` | `false` | Read-only flag indicating whether the active session has only `nft_membership_proof` (`ProofOnly`) with zero account access. |
+| `isProofOnly` | `bool` | `false` | Read-only flag indicating whether the active session has only `NftMembershipProof` (`ProofOnly`) with zero account access. |
 | `isConnecting` | `bool` | `false` | Read-only flag set to `true` while handshake or grant requests are pending. |
 | `sessionId` | `string` | `""` | The unique session identifier assigned by Wallez Core. |
 | `activeAccount` | `var` | `null` | The active account object containing `account_id`, `canonical_address`, `balance`, etc. |
@@ -136,8 +136,8 @@ RowLayout {
 | `getNftGateState` | `gateAccountId, gateProgramId?, callback` | `{ ok, initialized, collection_id, nft_program_id, anchor_block_id, ring_size, verified_action_count, ... }` | Inspects an initialized on-chain `nft-gate-verifier` actor state without requiring account access. |
 | `submitGateProof` | `gateAccountId, expectedContext, submissionId, proofPayload, options?, callback` | `{ ok, request_id, status }` | Submits a private membership proof to an on-chain gate program (`ProofOnly`) via `dappSubmitNftGateProof` and registers an `nft_gate_action` approval envelope. `options`: `{ gateProgramId?, collectionId? }`. |
 | `getRequestStatus` | `requestId, callback` | `{ ok, status, proof?, bundle_json?, tx_hash?, block_id? }` | Queries the resolution state of a pending approval (`pending_approval`, `proof_ready`, `submitted`, `confirmed`, `rejected`). |
-| `getNfts` | `accountId?, includeEmpty?, callback` | `{ ok, nfts }` | Lists owned NFTs for sessions granted `nft_read` via `dappListNfts`. |
-| `getNftCollections` | `accountId?, callback` | `{ ok, collections }` | Lists grouped NFT collections for sessions granted `nft_read` via `dappListNftCollections`. |
+| `getNfts` | `accountId?, includeEmpty?, callback` | `{ ok, nfts }` | Lists owned NFTs for sessions granted `NftRead` via `dappListNfts`. |
+| `getNftCollections` | `accountId?, callback` | `{ ok, collections }` | Lists grouped NFT collections for sessions granted `NftRead` via `dappListNftCollections`. |
 | `proposeNftTransfer` | `fromAccount, toAddressOrKeys, options?, callback` | `{ ok, request_id, status }` | Proposes an NFT transfer via `transferNft` and registers an unbundled approval envelope. `options`: `{ nftProgramId?, definitionId?, holdingKind?, scope? }`. |
 | `disconnect` | `callback` | `{ ok }` | Cleans up pending approval envelopes, revokes the active session on `e_wallet_core`, and resets local reactive state. Called automatically on `Component.onDestruction`. |
 | `deriveNullifier` | `scopeId, callback` | `{ ok, nullifier }` | Computes a deterministic, unlinkable scoped nullifier for a specific domain (e.g. proposal ID). |
@@ -169,7 +169,7 @@ RowLayout {
 | `open()` | `function()` | Opens and displays the modal dialog with an animated fade-in backdrop. |
 | `close()` | `function()` | Closes and hides the modal dialog. |
 
-Supports standalone **Proof-Only** sessions (skipping `loadAvailableAccounts()` so no wallet account list is fetched) as well as interactive per-capability checkboxes so users can selectively grant proof generation while declining account/NFT/identity access.
+Displays a unified `"Requested Permissions"` checklist: clean `✓` points for standard, single-capability, and standalone **Proof-Only** sessions (skipping `loadAvailableAccounts()` so no wallet account list is fetched), and flat interactive per-capability checkboxes when multiple capabilities are requested together so users can selectively grant proof generation while declining account, NFT, or identity access.
 
 ## Security Model & Best Practices
 
@@ -179,6 +179,4 @@ Supports standalone **Proof-Only** sessions (skipping `loadAvailableAccounts()` 
 
 ## License
 
-Dual-licensed under **MIT and Apache-2.0**:
-- **Apache License, Version 2.0** ([LICENSE-APACHE](LICENSE-APACHE))
-- **MIT License** ([LICENSE-MIT](LICENSE-MIT))
+Dual-licensed under [MIT](LICENSE-MIT) and [Apache-2.0](LICENSE-APACHE).
