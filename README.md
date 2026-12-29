@@ -171,6 +171,10 @@ RowLayout {
 
 Displays a unified `"Requested Permissions"` checklist: clean `✓` points for standard, single-capability, and standalone **Proof-Only** sessions (skipping `loadAvailableAccounts()` so no wallet account list is fetched), and flat interactive per-capability checkboxes when multiple capabilities are requested together so users can selectively grant proof generation while declining account, NFT, or identity access.
 
+## Developer Integration Guide
+
+For a complete step-by-step walkthrough covering private NFT token-gating (`ProofOnly` sessions, off-chain verification, on-chain `nft-gate-verifier` submissions, live Testnet 0.4 program IDs, and `lez-dispatcher` commands), see the [Developer Integration Guide](https://github.com/evice-labs/e-wallet-sdk/blob/main/docs/nft/developer-integration-guide.md).
+
 ## Security Model & Best Practices
 
 - **Zero-Trust Private Key Isolation**: DApps never have access to private keys or master seed mnemonics. All signing operations occur inside the isolated `e_wallet_core` process.
